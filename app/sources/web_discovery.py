@@ -70,14 +70,15 @@ class WebDiscoverySource:
     """
 
     async def _query_tgramsearch(
-        self, client: httpx.AsyncClient, query: str, max_resolve: int = 8
+        self, client: httpx.AsyncClient, query: str, host: str = "zh.tgramsearch.com", max_resolve: int = 10
     ) -> list[str]:
-        """Search zh.tgramsearch.com public Telegram channel directory and resolve channel usernames."""
+        """Search zh/en.tgramsearch.com public Telegram channel directory and resolve channel usernames."""
         found: list[str] = []
         try:
             resp = await client.get(
-                "https://zh.tgramsearch.com/search",
+                f"https://{host}/search",
                 params={"query": query},
+                timeout=8.0,
                 headers={"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
             )
             if resp.status_code != 200:
@@ -97,13 +98,14 @@ class WebDiscoverySource:
             if not join_paths:
                 return extract_tme_channels_from_text(resp.text)
 
-            sem = asyncio.Semaphore(5)
+            sem = asyncio.Semaphore(6)
 
             async def _resolve_join(path: str) -> list[str]:
                 async with sem:
                     try:
                         r = await client.get(
-                            f"https://zh.tgramsearch.com{path}",
+                            f"https://{host}{path}",
+                            timeout=6.0,
                             headers={"User-Agent": USER_AGENT},
                         )
                         if r.status_code == 200:
@@ -165,7 +167,7 @@ class WebDiscoverySource:
         queries: list[str],
         proxy_url: Optional[str] = None,
         brave_api_key: str = "",
-        max_channels: int = 8,
+        max_channels: int = 12,
         timeout: float = 12.0,
     ) -> tuple[list[str], str]:
         if not queries:
@@ -182,18 +184,18 @@ class WebDiscoverySource:
             headers={"User-Agent": USER_AGENT},
         ) as client:
             tasks = [
-                self._query_tgramsearch(client, primary_q, max_resolve=max_channels),
+                self._query_tgramsearch(client, primary_q, host="zh.tgramsearch.com", max_resolve=10),
+                self._query_tgramsearch(client, primary_q, host="en.tgramsearch.com", max_resolve=6),
                 self._query_ddg(client, primary_q),
             ]
-            names = ["TgramSearch", "DuckDuckGo"]
+            names = ["中文目录", "国际目录", "DuckDuckGo"]
             if brave_api_key.strip():
                 tasks.insert(0, self._query_brave(client, primary_q, brave_api_key.strip()))
                 names.insert(0, "Brave")
 
-            # Also try second query token on TgramSearch if primary is multi-word
             if len(queries) > 1 and queries[1] != primary_q and len(queries[1]) >= 2:
-                tasks.append(self._query_tgramsearch(client, queries[1], max_resolve=4))
-                names.append("Tgram扩词")
+                tasks.append(self._query_tgramsearch(client, queries[1], host="zh.tgramsearch.com", max_resolve=6))
+                names.append("扩词发现")
 
             results = await asyncio.gather(*tasks, return_exceptions=True)
             for name, res in zip(names, results):

@@ -148,15 +148,15 @@ class BotConfig(BaseModel):
 
     @property
     def is_ready(self) -> bool:
-        return bool(self.enabled and self.bot_token.strip() and self.owner_user_id)
+        return bool(self.enabled and self.bot_token.strip())
 
 
 class DiscoveryConfig(BaseModel):
     enable_web_discovery: bool = True
     brave_api_key: str = ""
-    max_discovered_channels: int = 6
-    web_channel_concurrency: int = 5
-    request_timeout_sec: float = 12.0
+    max_discovered_channels: int = 12
+    web_channel_concurrency: int = 8
+    request_timeout_sec: float = 10.0
 
 
 class RemoteConfig(BaseModel):
@@ -274,15 +274,14 @@ class ConfigManager:
         if global_q is not None:
             cfg.telegram.enable_global_query_search = global_q
 
-        # Private Telegram Bot
+        # Private Telegram Bot (works with BOT_TOKEN alone; OWNER_USER_ID adds private whitelist lock)
         bot_token = (os.environ.get("BOT_TOKEN") or "").strip()
         owner_id = _env_int("OWNER_USER_ID")
         if bot_token:
             cfg.bot.bot_token = bot_token
+            cfg.bot.enabled = True
         if owner_id:
             cfg.bot.owner_user_id = owner_id
-        if bot_token and owner_id:
-            cfg.bot.enabled = True
 
         # Remote passcode
         passcode = (os.environ.get("ACCESS_PASSCODE") or "").strip()

@@ -180,7 +180,7 @@ class PrivateTelegramBotService:
         if not cfg.bot.is_ready:
             return
         token = cfg.bot.bot_token.strip()
-        owner_id = int(cfg.bot.owner_user_id)
+        owner_id = cfg.bot.owner_user_id
         proxy_url = cfg.proxy.to_httpx_url()
         public_url, _ = self._current_web_urls()
 
@@ -192,22 +192,23 @@ class PrivateTelegramBotService:
                     "setMyCommands",
                     {
                         "commands": [
-                            {"command": "web", "description": "打开极简大图搜视频面板"},
-                            {"command": "addchannel", "description": "添加种子公开频道 (@频道名)"},
-                            {"command": "scan", "description": "扫描所有种子频道沉淀视频"},
-                            {"command": "stats", "description": "查看已收录视频与频道数"},
-                            {"command": "help", "description": "查看使用帮助"},
+                            {"command": "web", "description": "打开内置搜视频界面"},
+                            {"command": "addchannel", "description": "添加公开频道源 (@频道名)"},
+                            {"command": "scan", "description": "扫描频道沉淀视频"},
+                            {"command": "stats", "description": "查看索引库统计"},
+                            {"command": "myid", "description": "查看我的数字 User ID"},
+                            {"command": "help", "description": "使用帮助"},
                         ]
                     },
                 )
 
                 if public_url and public_url.startswith("https://"):
+                    # Set global default bottom-left Mini App button so it appears IMMEDIATELY in Telegram!
                     await self._api_call(
                         client,
                         token,
                         "setChatMenuButton",
                         {
-                            "chat_id": owner_id,
                             "menu_button": {
                                 "type": "web_app",
                                 "text": "🎬 搜视频",
@@ -215,6 +216,20 @@ class PrivateTelegramBotService:
                             },
                         },
                     )
+                    if owner_id:
+                        await self._api_call(
+                            client,
+                            token,
+                            "setChatMenuButton",
+                            {
+                                "chat_id": int(owner_id),
+                                "menu_button": {
+                                    "type": "web_app",
+                                    "text": "🎬 搜视频",
+                                    "web_app": {"url": public_url},
+                                },
+                            },
+                        )
 
                 if self.is_webhook_mode:
                     webhook_url = f"{cfg.cloud.public_base_url.rstrip('/')}/api/bot/webhook"
@@ -254,7 +269,7 @@ class PrivateTelegramBotService:
         if not cfg.bot.is_ready:
             return False
         token = cfg.bot.bot_token.strip()
-        owner_id = int(cfg.bot.owner_user_id)
+        owner_id = cfg.bot.owner_user_id
         proxy_url = cfg.proxy.to_httpx_url()
         try:
             async with httpx.AsyncClient(proxy=proxy_url, timeout=30.0) as client:
@@ -313,7 +328,7 @@ class PrivateTelegramBotService:
     async def _poll_loop(self) -> None:
         cfg = self.config_manager.config
         token = cfg.bot.bot_token.strip()
-        owner_id = int(cfg.bot.owner_user_id)
+        owner_id = cfg.bot.owner_user_id
         proxy_url = cfg.proxy.to_httpx_url()
 
         async with httpx.AsyncClient(proxy=proxy_url, timeout=35.0) as client:
@@ -341,15 +356,20 @@ class PrivateTelegramBotService:
                     logger.warning("Bot polling error: %s", exc)
                     await asyncio.sleep(4)
 
-    async def _handle_update(self, client: httpx.AsyncClient, token: str, owner_id: int, upd: dict) -> None:
+    async def _handle_update(self, client: httpx.AsyncClient, token: str, owner_id: Optional[int], upd: dict) -> None:
         can_forward = bool(self.tg_manager and await self.tg_manager.is_ready())
+
+        def _is_allowed(sender_id: Optional[int]) -> bool:
+            if owner_id is None:
+                return sender_id is not None
+            return sender_id == int(owner_id)
 
         # --- 1. Inline Mode (@your_bot 关键词 in ANY Telegram chat on Android/iPhone/iPad!) ---
         if "inline_query" in upd:
             iq = upd["inline_query"]
             sender = (iq.get("from") or {}).get("id")
             iq_id = iq.get("id")
-            if sender != owner_id or not iq_id:
+            if not _is_allowed(sender) or not iq_id:
                 if iq_id:
                     await self._api_call(client, token, "answerInlineQuery", {"inline_query_id": iq_id, "results": [], "cache_time": 5})
                 return
@@ -388,10 +408,19 @@ class PrivateTelegramBotService:
             msg = upd["message"]
             sender = (msg.get("from") or {}).get("id")
             chat_id = (msg.get("chat") or {}).get("id")
-            if sender != owner_id or not chat_id:
+            if not _is_allowed(sender) or not chat_id:
                 return
             text = (msg.get("text") or "").strip()
             if not text:
+                return
+
+            if text.startswith("/myid"):
+                await self._api_call(
+                    client,
+                    token,
+                    "sendMessage",
+                    {"chat_id": chat_id, "parse_mode": "HTML", "text": f"您的 Telegram 数字 ID：<code>{sender}</code>"},
+                )
                 return
 
             public_url, magic_url = self._current_web_urls()
@@ -541,7 +570,7 @@ class PrivateTelegramBotService:
         elif "callback_query" in upd:
             cb = upd["callback_query"]
             sender = (cb.get("from") or {}).get("id")
-            if sender != owner_id:
+            if not _is_allowed(sender):
                 return
             cb_id = cb["id"]
             data_str = cb.get("data", "")
