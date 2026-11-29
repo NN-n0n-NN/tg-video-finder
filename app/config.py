@@ -42,6 +42,15 @@ def _env_int(name: str) -> Optional[int]:
         return None
 
 
+def _strip_scheme(host_or_url: str) -> str:
+    s = (host_or_url or "").strip()
+    if s.startswith("https://"):
+        s = s[8:]
+    elif s.startswith("http://"):
+        s = s[7:]
+    return s.rstrip("/")
+
+
 def _detect_cloud_public_url() -> str:
     explicit = (os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/")
     if explicit:
@@ -49,11 +58,11 @@ def _detect_cloud_public_url() -> str:
     # Auto-detect Vercel permanent production HTTPS URL
     vercel_prod = (os.environ.get("VERCEL_PROJECT_PRODUCTION_URL") or os.environ.get("VERCEL_URL") or "").strip()
     if vercel_prod:
-        return f"https://{vercel_prod.lstrip('https://').lstrip('http://').rstrip('/')}"
+        return f"https://{_strip_scheme(vercel_prod)}"
     # Auto-detect Hugging Face Spaces permanent HTTPS URL
     space_host = (os.environ.get("SPACE_HOST") or "").strip()
     if space_host:
-        return f"https://{space_host.lstrip('https://').lstrip('http://').rstrip('/')}"
+        return f"https://{_strip_scheme(space_host)}"
     # Auto-detect Render permanent HTTPS URL
     render_url = (os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
     if render_url:
@@ -61,7 +70,7 @@ def _detect_cloud_public_url() -> str:
     # Auto-detect Koyeb permanent HTTPS URL
     koyeb_domain = (os.environ.get("KOYEB_PUBLIC_DOMAIN") or "").strip()
     if koyeb_domain:
-        return f"https://{koyeb_domain.rstrip('/')}"
+        return f"https://{_strip_scheme(koyeb_domain)}"
     return ""
 
 
