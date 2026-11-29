@@ -17,11 +17,13 @@ RESERVED_TME_PATHS = {
     "addemoji", "addlist", "boost", "giftcode", "invoice", "m", "c", "a",
     "faq", "blog", "apps", "dl", "privacy", "tos", "press",
     "usearchrobot", "tgsaddbot", "tgramsbot", "lyzemcom",
+    "editorpost_bot", "lyzembot", "mlyzembot", "username",
 }
 
 TME_CHANNEL_RE = re.compile(r"t\.me/(?:s/)?([A-Za-z][A-Za-z0-9_]{3,31})(?:[/?#\"'&<\s]|$)")
 TG_DOMAIN_RE = re.compile(r"tg://resolve\?domain=([A-Za-z][A-Za-z0-9_]{3,31})")
 BING_U_RE = re.compile(r"bing\.com/ck/a\?[^\"'\s>]+")
+HANDLE_LIKE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{3,31}$")
 
 
 def _decode_bing_redirects(html_text: str) -> str:
@@ -64,21 +66,37 @@ def extract_tme_channels_from_text(text: str) -> list[str]:
 
 class WebDiscoverySource:
     """
-    Zero-login, zero-API-key multi-engine public Telegram channel discovery.
-    Uses TgramSearch public Telegram directory + optional Brave Search API + Bing/DuckDuckGo
-    so searching public Telegram videos works out of the box WITHOUT my.telegram.org!
+    Zero-login, zero-API-key multi-engine public Telegram channel discovery:
+      1. Lyzem.com (400k+ public Telegram channel/post index, ~30ms response)
+      2. TgramSearch (Chinese zh.tgramsearch.com + international en.tgramsearch.com)
+      3. Combot public Chinese Telegram directory
+      4. Optional Brave Search API (when configured)
+      5. Direct handle probe + trailing-digit strip fallback for creator IDs
     """
+
+    async def _query_lyzem(self, client: httpx.AsyncClient, query: str) -> list[str]:
+        try:
+            resp = await client.get(
+                "https://lyzem.com/search",
+                params={"q": query, "per-page": "25"},
+                timeout=7.0,
+                headers={"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
+            )
+            if resp.status_code == 200:
+                return extract_tme_channels_from_text(resp.text)
+        except Exception:
+            pass
+        return []
 
     async def _query_tgramsearch(
         self, client: httpx.AsyncClient, query: str, host: str = "zh.tgramsearch.com", max_resolve: int = 10
     ) -> list[str]:
-        """Search zh/en.tgramsearch.com public Telegram channel directory and resolve channel usernames."""
         found: list[str] = []
         try:
             resp = await client.get(
                 f"https://{host}/search",
                 params={"query": query},
-                timeout=8.0,
+                timeout=7.0,
                 headers={"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
             )
             if resp.status_code != 200:
@@ -105,7 +123,7 @@ class WebDiscoverySource:
                     try:
                         r = await client.get(
                             f"https://{host}{path}",
-                            timeout=6.0,
+                            timeout=5.5,
                             headers={"User-Agent": USER_AGENT},
                         )
                         if r.status_code == 200:
@@ -123,6 +141,20 @@ class WebDiscoverySource:
         except Exception:
             pass
         return found
+
+    async def _query_combot(self, client: httpx.AsyncClient, query: str) -> list[str]:
+        try:
+            resp = await client.get(
+                "https://combot.org/telegram/top/chats",
+                params={"lng": "zh", "q": query},
+                timeout=6.0,
+                headers={"User-Agent": USER_AGENT},
+            )
+            if resp.status_code == 200:
+                return extract_tme_channels_from_text(resp.text)[:12]
+        except Exception:
+            pass
+        return []
 
     async def _query_brave(
         self, client: httpx.AsyncClient, query: str, api_key: str
@@ -144,38 +176,25 @@ class WebDiscoverySource:
         except Exception:
             return []
 
-    async def _query_ddg(self, client: httpx.AsyncClient, query: str) -> list[str]:
-        found: list[str] = []
-        try:
-            resp = await client.post(
-                "https://html.duckduckgo.com/html/",
-                data={"q": f"site:t.me/s/ {query}"},
-                timeout=4.5,
-                headers={
-                    "User-Agent": USER_AGENT,
-                    "Content-Type": "application/x-www-form-urlencoded",
-                },
-            )
-            if resp.status_code == 200:
-                found = extract_tme_channels_from_text(resp.text)
-        except Exception:
-            pass
-        return found
-
     async def discover_channels(
         self,
         queries: list[str],
         proxy_url: Optional[str] = None,
         brave_api_key: str = "",
-        max_channels: int = 12,
-        timeout: float = 12.0,
+        max_channels: int = 16,
+        timeout: float = 10.0,
     ) -> tuple[list[str], str]:
         if not queries:
             return [], "no_query"
 
-        primary_q = queries[0]
+        primary_q = queries[0].strip()
         channels: list[str] = []
         engine_notes: list[str] = []
+
+        # Direct handle check: if query looks like a Telegram channel username, probe it directly
+        compact_q = primary_q.lstrip("@")
+        if HANDLE_LIKE_RE.match(compact_q) and compact_q.lower() not in RESERVED_TME_PATHS:
+            channels.append(compact_q.lower())
 
         async with httpx.AsyncClient(
             proxy=proxy_url,
@@ -184,18 +203,29 @@ class WebDiscoverySource:
             headers={"User-Agent": USER_AGENT},
         ) as client:
             tasks = [
+                self._query_lyzem(client, primary_q),
                 self._query_tgramsearch(client, primary_q, host="zh.tgramsearch.com", max_resolve=10),
                 self._query_tgramsearch(client, primary_q, host="en.tgramsearch.com", max_resolve=6),
-                self._query_ddg(client, primary_q),
+                self._query_combot(client, primary_q),
             ]
-            names = ["中文目录", "国际目录", "DuckDuckGo"]
+            names = ["Lyzem", "中文目录", "国际目录", "Combot"]
+
             if brave_api_key.strip():
                 tasks.insert(0, self._query_brave(client, primary_q, brave_api_key.strip()))
                 names.insert(0, "Brave")
 
+            # Add expanded second keyword on Lyzem + TgramSearch
             if len(queries) > 1 and queries[1] != primary_q and len(queries[1]) >= 2:
-                tasks.append(self._query_tgramsearch(client, queries[1], host="zh.tgramsearch.com", max_resolve=6))
-                names.append("扩词发现")
+                tasks.append(self._query_lyzem(client, queries[1]))
+                names.append("Lyzem扩词")
+                tasks.append(self._query_tgramsearch(client, queries[1], host="zh.tgramsearch.com", max_resolve=5))
+                names.append("目录扩词")
+
+            # If query has trailing digits (e.g. handle 'xiaoxye5200'), also try alpha stem ('xiaoxye')
+            stem = re.sub(r"[0-9_]+$", "", compact_q)
+            if stem and stem != compact_q and len(stem) >= 4:
+                tasks.append(self._query_lyzem(client, stem))
+                names.append("前缀扩搜")
 
             results = await asyncio.gather(*tasks, return_exceptions=True)
             for name, res in zip(names, results):
@@ -208,6 +238,6 @@ class WebDiscoverySource:
         note = (
             f"免登录全网发现 {len(channels)} 个公开频道（{', '.join(engine_notes)}）"
             if channels
-            else "暂未发现新频道，已优先检索本地/种子频道"
+            else "暂未在公开网页索引中发现匹配频道"
         )
         return channels[:max_channels], note

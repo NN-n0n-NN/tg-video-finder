@@ -75,7 +75,7 @@ def parse_tme_channel_html(html: str, channel_username: str) -> tuple[list[Video
         if oldest_msg_id is None or msg_id < oldest_msg_id:
             oldest_msg_id = msg_id
 
-        # Strict video check: ignore text-only or photo-only posts
+        # Strict video check: capture normal videos, round videos, AND large (>20MB) video files
         video_player = (
             msg_el.select_one(".tgme_widget_message_video_player")
             or msg_el.select_one(".tgme_widget_message_video_wrap")
@@ -83,7 +83,20 @@ def parse_tme_channel_html(html: str, channel_username: str) -> tuple[list[Video
             or msg_el.select_one("video")
         )
         duration_el = msg_el.select_one(".message_video_duration")
-        if video_player is None and duration_el is None:
+        doc_title_el = msg_el.select_one(".tgme_widget_message_document_title")
+        doc_file_name = doc_title_el.get_text(" ", strip=True) if doc_title_el else ""
+        is_video_doc = bool(
+            re.search(r"\.(mp4|mkv|mov|avi|webm|m4v|ts|flv|wmv)$", doc_file_name, re.I)
+        )
+        media_unsupported = msg_el.select_one(".message_media_not_supported_label")
+        is_large_video_notice = bool(
+            media_unsupported
+            and any(
+                k in media_unsupported.get_text(" ", strip=True).lower()
+                for k in ("video", "media is too big", "视频")
+            )
+        )
+        if video_player is None and duration_el is None and not is_video_doc and not is_large_video_notice:
             continue
 
         # Caption
@@ -130,6 +143,7 @@ def parse_tme_channel_html(html: str, channel_username: str) -> tuple[list[Video
                 channel_title=channel_title,
                 message_id=msg_id,
                 caption=caption,
+                file_name=doc_file_name,
                 hashtags=list(dict.fromkeys(hashtags)),
                 duration_sec=duration_sec,
                 published_at=published_at,
@@ -212,30 +226,61 @@ class WebChannelSource:
         usernames: list[str],
         queries: list[str],
         proxy_url: Optional[str] = None,
-        concurrency: int = 5,
-        timeout: float = 12.0,
+        concurrency: int = 8,
+        timeout: float = 10.0,
     ) -> tuple[list[VideoItem], dict[str, str]]:
         sem = asyncio.Semaphore(max(1, concurrency))
         videos: list[VideoItem] = []
         titles: dict[str, str] = {}
 
-        # Limit query variants per channel to avoid redundant network traffic
-        q_list = queries[:2] if queries else [""]
+        primary_q = queries[0] if queries else ""
+        secondary_q = queries[1] if len(queries) > 1 else ""
 
-        async def _worker(ch: str, q: str) -> None:
+        async def _worker(ch: str) -> None:
             async with sem:
                 items, title = await self.fetch_channel_videos(
                     username=ch,
-                    query=q,
+                    query=primary_q,
                     pages=1,
                     proxy_url=proxy_url,
                     timeout=timeout,
                 )
                 if title:
                     titles[ch] = title
-                videos.extend(items)
+                if items:
+                    videos.extend(items)
+                    return
 
-        tasks = [_worker(ch, q) for ch in usernames for q in q_list]
+                # Try secondary expanded keyword if primary ?q= returned nothing
+                if secondary_q and secondary_q != primary_q:
+                    items2, title2 = await self.fetch_channel_videos(
+                        username=ch,
+                        query=secondary_q,
+                        pages=1,
+                        proxy_url=proxy_url,
+                        timeout=timeout,
+                    )
+                    if title2 and not titles.get(ch):
+                        titles[ch] = title2
+                    if items2:
+                        videos.extend(items2)
+                        return
+
+                # Fallback: fetch latest public videos of this topic-matched channel
+                # (handles channels whose title matched the query while video captions omit repeating it)
+                if primary_q:
+                    latest, title3 = await self.fetch_channel_videos(
+                        username=ch,
+                        query="",
+                        pages=1,
+                        proxy_url=proxy_url,
+                        timeout=timeout,
+                    )
+                    if title3 and not titles.get(ch):
+                        titles[ch] = title3
+                    videos.extend(latest)
+
+        tasks = [_worker(ch) for ch in usernames]
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
 
