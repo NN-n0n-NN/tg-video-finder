@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tg-video-finder"
+version = "2.1.0"
+description = "Telegram public video fuzzy search engine (Mobile PWA + Telegram Bot)"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "pydantic>=2.9.0",
+    "telethon>=1.38.0",
+    "python-socks[asyncio]>=2.5.3",
+    "httpx[socks]>=0.27.2",
+    "beautifulsoup4>=4.12.3",
+    "rapidfuzz>=3.10.0",
+    "pypinyin>=0.53.0",
+    "zhconv>=1.4.3",
+    "jieba>=0.42.1",
+    "aiosqlite>=0.20.0",
+    "segno>=1.6.1",
+]
+
+[tool.setuptools]
+py-modules = ["setup_cloud"]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["static/*"]
