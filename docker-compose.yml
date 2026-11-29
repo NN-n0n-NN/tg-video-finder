@@ -1,0 +1,21 @@
+services:
+  tg-video-finder:
+    build: .
+    container_name: tg-video-finder
+    restart: unless-stopped
+    ports:
+      - "${PORT:-7860}:7860"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - CLOUD_MODE=true
+      - PORT=7860
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
+      - TG_API_ID=${TG_API_ID:-}
+      - TG_API_HASH=${TG_API_HASH:-}
+      - TG_STRING_SESSION=${TG_STRING_SESSION:-}
+      - BOT_TOKEN=${BOT_TOKEN:-}
+      - OWNER_USER_ID=${OWNER_USER_ID:-}
+      - ACCESS_PASSCODE=${ACCESS_PASSCODE:-}
+      - SEED_CHANNELS=${SEED_CHANNELS:-}
+      - BRAVE_API_KEY=${BRAVE_API_KEY:-}

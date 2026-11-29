@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TG搜视频" />
+  <title>TG Video Finder · Telegram 公开视频一键模糊搜索</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <img src="/static/icon.svg" alt="logo" class="brand-icon" />
+        <div>
+          <h1>TG 搜视频</h1>
+          <p class="subtitle" id="headerStats">正在连接本地引擎…</p>
+        </div>
+      </div>
+      <div class="header-badges">
+        <span class="status-pill clickable" id="tunnelBadge" title="跨网络公网通道状态">公网未启</span>
+        <span class="status-pill" id="proxyBadge" title="代理状态">代理关闭</span>
+        <span class="status-pill" id="tgBadge" title="Telegram 官方接口状态">免登录模式</span>
+      </div>
+    </header>
+
+    <!-- Main Views -->
+    <main class="main-content">
+      <!-- TAB 1: SEARCH -->
+      <section id="view-search" class="view active">
+        <div class="search-panel glass-card">
+          <form id="searchForm" class="search-bar-row">
+            <div class="search-input-wrap">
+              <span class="search-icon">🔍</span>
+              <input
+                type="search"
+                id="searchInput"
+                placeholder="输入模糊词、拼音、错别字、文件名或描述…"
+                autocomplete="off"
+                enterkeyhint="search"
+              />
+              <button type="button" id="clearInputBtn" class="icon-btn hidden" aria-label="清空">✕</button>
+            </div>
+            <button type="submit" id="searchBtn" class="btn-primary">一键搜</button>
+          </form>
+
+          <!-- Mode Pills & Filter Toggle -->
+          <div class="controls-row">
+            <div class="mode-pills" id="modePills">
+              <button type="button" class="pill active" data-mode="hybrid">🌐 混合全网</button>
+              <button type="button" class="pill" data-mode="local_only">⚡ 本地极速</button>
+              <button type="button" class="pill" data-mode="web_only">🕸 公开镜像</button>
+              <button type="button" class="pill" data-mode="mtproto_only">✈️ TG官方</button>
+            </div>
+            <button type="button" id="toggleFilterBtn" class="pill filter-toggle">
+              🎛 筛选 <span id="filterCountBadge" class="mini-badge hidden">0</span>
+            </button>
+          </div>
+
+          <!-- Collapsible Filter Drawer -->
+          <div id="filterDrawer" class="filter-drawer hidden">
+            <div class="filter-grid">
+              <label class="field">
+                <span>最低清晰度</span>
+                <select id="fResolution">
+                  <option value="">不限</option>
+                  <option value="480">480p+</option>
+                  <option value="720">720p HD+</option>
+                  <option value="1080">1080p FHD+</option>
+                  <option value="2160">4K UHD</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>发布时间</span>
+                <select id="fDaysAgo">
+                  <option value="">全部时间</option>
+                  <option value="7">最近 7 天</option>
+                  <option value="30">最近 30 天</option>
+                  <option value="90">最近 3 个月</option>
+                  <option value="365">最近 1 年</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>排序方式</span>
+                <select id="fSortBy">
+                  <option value="score">关键词命中率优先（默认）</option>
+                  <option value="date">最新发布优先</option>
+                  <option value="duration">视频时长最长</option>
+                  <option value="resolution">清晰度最高</option>
+                  <option value="size">文件体积最大</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>指定频道</span>
+                <input type="text" id="fChannel" placeholder="@频道名（可选）" />
+              </label>
+
+              <label class="field">
+                <span>最小时长 (秒)</span>
+                <input type="number" id="fMinDur" min="0" placeholder="如 60" />
+              </label>
+
+              <label class="field">
+                <span>最大时长 (秒)</span>
+                <input type="number" id="fMaxDur" min="0" placeholder="如 1800" />
+              </label>
+
+              <label class="field">
+                <span>最小体积 (MB)</span>
+                <input type="number" id="fMinSize" min="0" step="1" placeholder="如 10" />
+              </label>
+
+              <label class="field">
+                <span>最大体积 (MB)</span>
+                <input type="number" id="fMaxSize" min="0" step="1" placeholder="如 500" />
+              </label>
+            </div>
+
+            <div class="filter-footer">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="fIncludeUnknown" checked />
+                <span>保留未知分辨率/大小视频（网页镜像常无体积信息）</span>
+              </label>
+              <button type="button" id="resetFilterBtn" class="btn-ghost-sm">重置筛选</button>
+            </div>
+          </div>
+
+          <!-- Search History Chips -->
+          <div id="historyBar" class="history-bar hidden">
+            <span class="history-label">最近搜索：</span>
+            <div id="historyChips" class="chip-list"></div>
+            <button type="button" id="clearHistoryBtn" class="btn-text-xs">清空</button>
+          </div>
+        </div>
+
+        <!-- Search Diagnostics / Warnings -->
+        <div id="searchMeta" class="search-meta hidden"></div>
+        <div id="searchWarnings" class="warnings-box hidden"></div>
+
+        <!-- Loading Skeleton -->
+        <div id="loadingState" class="loading-state hidden">
+          <div class="spinner"></div>
+          <p>正在并发检索本地索引、公开镜像与 Telegram 频道，并进行模糊匹配…</p>
+        </div>
+
+        <!-- Results Grid -->
+        <div id="resultsGrid" class="results-grid"></div>
+
+        <!-- Empty / Welcome State -->
+        <div id="emptyState" class="empty-state glass-card">
+          <div class="empty-emoji">🎬</div>
+          <h3>一键模糊搜索 Telegram 公开视频</h3>
+          <p>支持 <strong>错别字、简繁互转、拼音（如 gaoxiao / gx）、语序颠倒、文件名</strong> 模糊匹配。</p>
+          <div class="quick-tips">
+            <div class="tip-item">1️⃣ 先去 <strong>设置</strong> 配好本地代理并测试连通</div>
+            <div class="tip-item">2️⃣ 在 <strong>频道源</strong> 添加常用公开频道并扫描，或在 <strong>设置</strong> 登录 Telegram 解锁全网标签检索</div>
+            <div class="tip-item">3️⃣ 点击视频卡片的 <strong>在 Telegram 打开</strong>，直接拉起手机/iPad 客户端播放</div>
+          </div>
+          <button type="button" id="browseLocalBtn" class="btn-secondary">浏览本地已收录视频</button>
+        </div>
+      </section>
+
+      <!-- TAB 2: CHANNELS -->
+      <section id="view-channels" class="view">
+        <div class="glass-card panel-block">
+          <h2>📺 公开频道源管理</h2>
+          <p class="muted">添加公开频道后，程序会自动扫描其历史视频沉淀到本地模糊索引库（免加群、越搜越全）。</p>
+          <form id="addChannelForm" class="inline-form">
+            <input type="text" id="newChannelInput" placeholder="输入 @频道用户名 或 https://t.me/频道名" required />
+            <button type="submit" class="btn-primary">添加种子频道</button>
+          </form>
+
+          <div class="scan-controls">
+            <label class="scan-depth">
+              <span>扫描深度</span>
+              <select id="scanPagesSelect">
+                <option value="2">轻量 (每频道2页)</option>
+                <option value="3" selected>标准 (每频道3页)</option>
+                <option value="6">深度 (每频道6页)</option>
+                <option value="10">全量 (每频道10页)</option>
+              </select>
+            </label>
+            <button type="button" id="scanAllBtn" class="btn-accent">🔄 扫描全部种子频道</button>
+          </div>
+
+          <div id="scanProgressBox" class="scan-progress hidden">
+            <div class="progress-head">
+              <span id="scanProgressText">正在扫描…</span>
+              <span id="scanProgressCount">0/0</span>
+            </div>
+            <div class="progress-track">
+              <div id="scanProgressFill" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="channelsList" class="channels-list"></div>
+      </section>
+
+      <!-- TAB 3: SETTINGS / CLOUD SIMPLE STATUS -->
+      <section id="view-settings" class="view">
+        <!-- Cloud Mode Ultra-Simple Card (shown automatically in Cloud Mode) -->
+        <div id="cloudSimpleCard" class="glass-card panel-block hidden">
+          <h2>☁️ 云端永久版 · 三端通用状态</h2>
+          <p class="muted">本服务运行于 24 小时云端服务器，电脑关机也可随时在 <strong>Android / iPhone / iPad</strong> 直接使用，免配代理、网址永久不变。</p>
+
+          <div class="cloud-status-grid" id="cloudStatusGrid"></div>
+
+          <div class="install-box">
+            <h3>📲 一次添加到桌面，终身像原生 App 一样点开即搜</h3>
+            <button type="button" id="androidInstallBtn" class="btn-accent hidden" style="width:100%;margin-bottom:10px">📲 一键安装到安卓手机桌面</button>
+            <div class="quick-tips" style="margin:0;max-width:none">
+              <div class="tip-item">🤖 <strong>Telegram 内直用（三端通用最省心）</strong>：直接给您的私人机器人发模糊词，或点聊天框左下角 <strong>「🎬 搜视频」</strong>，免输密码自动登录！</div>
+              <div class="tip-item">🍏 <strong>iPhone / iPad</strong>：用 Safari 打开永久网址 → 点底部「分享」→「添加到主屏幕」</div>
+              <div class="tip-item">📱 <strong>Android 手机</strong>：用 Chrome / Edge 打开永久网址 → 点菜单「安装应用 / 添加到主屏幕」</div>
+            </div>
+          </div>
+
+          <div class="qr-card remote-qr-box" style="margin-top:14px">
+            <div class="qr-info">
+              <span class="mini-label">🔗 永久固定 HTTPS 网址（三端通用）</span>
+              <div class="lan-url-row">
+                <code id="cloudPermUrlText">加载中…</code>
+                <button type="button" id="copyCloudUrlBtn" class="btn-ghost-sm">复制网址</button>
+              </div>
+            </div>
+            <div class="qr-side">
+              <div class="qr-img-wrap">
+                <img id="cloudQrImage" src="/api/qr?target=auto" alt="永久网址二维码" />
+              </div>
+              <div class="qr-caption">新设备扫码直连</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Local PC Advanced Settings Wrapper (auto-hidden in Cloud Mode) -->
+        <div id="localOnlySettings">
+        <!-- Cross-Network Public HTTPS Remote Access Card -->
+        <div class="glass-card panel-block">
+          <h2>🌍 跨网络远程访问（手机 / iPad 5G 随时连）</h2>
+          <p class="muted">
+            手机和 iPad <strong>无需与电脑在同一网络</strong>！内置官方 Cloudflare HTTPS 加密隧道，开启后用手机 5G / 任意 Wi-Fi 扫码即连；Safari 点「分享 → 添加到主屏幕」即可像原生 App 一样使用。
+          </p>
+
+          <div id="tunnelStatusBanner" class="status-banner">正在检测公网通道状态…</div>
+
+          <div class="qr-card remote-qr-box">
+            <div class="qr-info">
+              <div class="remote-url-group">
+                <span class="mini-label">🌍 跨网公网 HTTPS 地址（5G / 任意网络通用）</span>
+                <div class="lan-url-row">
+                  <code id="publicUrlText">未启动公网通道</code>
+                  <button type="button" id="copyPublicBtn" class="btn-ghost-sm hidden">复制网址</button>
+                  <button type="button" id="copyMagicBtn" class="btn-ghost-sm hidden">复制免密链接</button>
+                </div>
+              </div>
+
+              <div class="remote-url-group">
+                <span class="mini-label">🔑 远程访问口令（防他人访问，手机解锁一次 30 天免重输）</span>
+                <div class="lan-url-row">
+                  <input type="text" id="cfgPasscode" class="passcode-input" placeholder="如 TG-1234-ABCD" />
+                  <button type="button" id="regenPasscodeBtn" class="btn-ghost-sm">🔄 换新口令</button>
+                </div>
+              </div>
+
+              <div class="remote-url-group" id="tailscaleRow" style="display:none">
+                <span class="mini-label">🛡 Tailscale 专线地址（固定不变）</span>
+                <div class="lan-url-row">
+                  <code id="tailscaleUrlText"></code>
+                </div>
+              </div>
+
+              <div class="remote-url-group">
+                <span class="mini-label">🏠 局域网地址（仅同 Wi-Fi 备用）</span>
+                <div class="lan-url-row">
+                  <code id="lanUrlText">加载中…</code>
+                  <button type="button" id="copyLanBtn" class="btn-ghost-sm">复制</button>
+                </div>
+              </div>
+
+              <div class="btn-row">
+                <button type="button" id="startTunnelBtn" class="btn-accent">🚀 一键开启跨网公网通道</button>
+                <button type="button" id="stopTunnelBtn" class="btn-danger hidden">⏹ 停止公网通道</button>
+              </div>
+            </div>
+
+            <div class="qr-side">
+              <div class="qr-img-wrap">
+                <img id="qrImage" src="/api/qr?target=auto" alt="手机扫码访问二维码" />
+              </div>
+              <div class="qr-caption" id="qrCaption">手机扫码即用</div>
+            </div>
+          </div>
+
+          <div class="form-grid" style="margin-top:14px">
+            <label class="checkbox-inline full-span">
+              <input type="checkbox" id="cfgAutoTunnel" />
+              <span>每次启动程序自动建立跨网公网 HTTPS 通道</span>
+            </label>
+            <label class="checkbox-inline full-span">
+              <input type="checkbox" id="cfgRequireRemoteAuth" />
+              <span>外网访问强制要求口令解锁（强烈建议开启，保护您的配置与隐私）</span>
+            </label>
+            <label class="checkbox-inline full-span">
+              <input type="checkbox" id="cfgNotifyBotTunnel" />
+              <span>公网通道上线时自动把最新网址推送到我的私人 Telegram Bot（出门换网不失联）</span>
+            </label>
+            <label class="field">
+              <span>隧道传输协议</span>
+              <select id="cfgTunnelProto">
+                <option value="http2">HTTP/2（推荐，穿墙/代理兼容性最好）</option>
+                <option value="auto">自动协商（QUIC/HTTP2）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>隧道类型</span>
+              <select id="cfgTunnelMode">
+                <option value="quick">零配置免费公网隧道（trycloudflare.com）</option>
+                <option value="named">Cloudflare 固定域名隧道（需填 Token）</option>
+              </select>
+            </label>
+            <label class="field" id="namedTokenWrap">
+              <span>Cloudflare Named Tunnel Token（可选）</span>
+              <input type="password" id="cfgNamedToken" placeholder="使用固定域名时填入" />
+            </label>
+            <label class="field" id="namedUrlWrap">
+              <span>绑定的固定域名（可选）</span>
+              <input type="text" id="cfgNamedUrl" placeholder="https://tg.yourdomain.com" />
+            </label>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="saveRemoteBtn" class="btn-primary">保存跨网远程设置</button>
+          </div>
+        </div>
+
+        <!-- Proxy Config -->
+        <div class="glass-card panel-block">
+          <h2>🌐 网络代理设置（HTTP / SOCKS5）</h2>
+          <p class="muted">如需通过本地代理（如 Clash 7890 / v2ray 10808）访问 Telegram 与海外公开索引，请在此启用。</p>
+          <div class="form-grid">
+            <label class="checkbox-inline full-span">
+              <input type="checkbox" id="cfgProxyEnabled" />
+              <span>启用本地代理</span>
+            </label>
+            <label class="field">
+              <span>协议</span>
+              <select id="cfgProxyScheme">
+                <option value="http">HTTP</option>
+                <option value="socks5">SOCKS5</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>主机地址</span>
+              <input type="text" id="cfgProxyHost" placeholder="127.0.0.1" />
+            </label>
+            <label class="field">
+              <span>端口</span>
+              <input type="number" id="cfgProxyPort" placeholder="7890" />
+            </label>
+            <label class="field">
+              <span>用户名（可选）</span>
+              <input type="text" id="cfgProxyUser" placeholder="留空表示无认证" />
+            </label>
+            <label class="field">
+              <span>密码（可选）</span>
+              <input type="password" id="cfgProxyPass" placeholder="留空表示不修改" />
+            </label>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="saveProxyBtn" class="btn-primary">保存代理配置</button>
+            <button type="button" id="testProxyBtn" class="btn-secondary">⚡ 测试 t.me 连通性</button>
+          </div>
+          <div id="proxyTestMsg" class="inline-msg hidden"></div>
+        </div>
+
+        <!-- Telegram Official MTProto Auth -->
+        <div class="glass-card panel-block">
+          <h2>✈️ Telegram 官方接口登录（解锁全网深度检索）</h2>
+          <p class="muted">
+            在 <a href="https://my.telegram.org" target="_blank" rel="noopener">my.telegram.org</a> 免费申请 <code>api_id</code> 和 <code>api_hash</code> 后登录，即可免加群深度查公开频道、全局 #标签、并拿到精准分辨率与文件体积。
+          </p>
+          <div id="tgStatusBanner" class="status-banner">正在检测 Telegram 状态…</div>
+
+          <div class="form-grid">
+            <label class="field">
+              <span>API ID</span>
+              <input type="number" id="cfgApiId" placeholder="例如 12345678" />
+            </label>
+            <label class="field">
+              <span>API Hash</span>
+              <input type="password" id="cfgApiHash" placeholder="32位字母数字" />
+            </label>
+            <label class="checkbox-inline full-span">
+              <input type="checkbox" id="cfgGlobalQuery" />
+              <span>尝试全网正文免费配额搜索（严格不自动扣 Telegram Stars）</span>
+            </label>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="saveTgCfgBtn" class="btn-primary">保存 API 凭据</button>
+            <button type="button" id="tgLogoutBtn" class="btn-danger hidden">退出当前账号</button>
+          </div>
+
+          <div id="tgLoginWizard" class="login-wizard">
+            <div class="form-grid">
+              <label class="field">
+                <span>手机号（带国际区号）</span>
+                <input type="tel" id="tgPhoneInput" placeholder="+8613800138000" />
+              </label>
+              <div class="field align-end">
+                <button type="button" id="tgSendCodeBtn" class="btn-secondary">发送验证码</button>
+              </div>
+              <label class="field">
+                <span>验证码</span>
+                <input type="text" id="tgCodeInput" placeholder="Telegram 收到的 5 位码" />
+              </label>
+              <label class="field" id="tg2faWrap">
+                <span>两步验证密码（如已开启）</span>
+                <input type="password" id="tg2faInput" placeholder="未开启留空即可" />
+              </label>
+            </div>
+            <button type="button" id="tgVerifyBtn" class="btn-accent">确认登录 Telegram</button>
+            <div id="tgAuthMsg" class="inline-msg hidden"></div>
+          </div>
+        </div>
+
+        <!-- Private Bot for 5G Anywhere -->
+        <div class="glass-card panel-block">
+          <h2>🤖 私人专属 Telegram 搜索机器人（出门 5G 直用）</h2>
+          <p class="muted">
+            在 Telegram 找 <code>@BotFather</code> 免费新建机器人获取 Token，并填入你自己的 User ID（仅响应你本人，隐私安全）。出门在外不用连家里 Wi-Fi，直接在 Telegram 里给机器人发模糊词就能搜！
+          </p>
+          <div class="form-grid">
+            <label class="checkbox-inline full-span">
+              <input type="checkbox" id="cfgBotEnabled" />
+              <span>启动私人搜索机器人</span>
+            </label>
+            <label class="field">
+              <span>Bot Token</span>
+              <input type="password" id="cfgBotToken" placeholder="123456:ABC-DEF..." />
+            </label>
+            <label class="field">
+              <span>我的 Telegram User ID（白名单）</span>
+              <div class="input-action-row">
+                <input type="number" id="cfgBotOwner" placeholder="如 123456789（可问 @userinfobot）" />
+                <button type="button" id="fillMyIdBtn" class="btn-ghost-sm hidden">填入我的ID</button>
+              </div>
+            </label>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="saveBotBtn" class="btn-primary">保存并应用机器人设置</button>
+            <span id="botStatusText" class="muted"></span>
+          </div>
+        </div>
+
+        <!-- Discovery & Synonyms -->
+        <div class="glass-card panel-block">
+          <h2>🧠 公开搜索发现 & 自定义模糊同义词</h2>
+          <div class="form-grid">
+            <label class="checkbox-inline full-span">
+              <input type="checkbox" id="cfgWebDiscovery" />
+              <span>启用公开搜索引擎频道发现（自动挖掘隐藏公开频道）</span>
+            </label>
+            <label class="field full-span">
+              <span>Brave Search API Key（可选，不填默认免费 DuckDuckGo）</span>
+              <input type="password" id="cfgBraveKey" placeholder="留空使用免 Key 公开引擎" />
+            </label>
+            <label class="field full-span">
+              <span>自定义同义词扩展表（每行格式：主词: 同义词1, 同义词2）</span>
+              <textarea id="cfgSynonyms" rows="7"></textarea>
+            </label>
+          </div>
+          <button type="button" id="saveDiscoveryBtn" class="btn-primary">保存搜索与同义词设置</button>
+        </div>
+        </div><!-- end #localOnlySettings -->
+      </section>
+    </main>
+
+    <!-- Bottom Mobile Navigation -->
+    <nav class="bottom-nav">
+      <button type="button" class="nav-btn active" data-tab="search">
+        <span class="nav-ico">🔎</span>
+        <span>搜索</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="channels">
+        <span class="nav-ico">📺</span>
+        <span>频道源</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="settings">
+        <span class="nav-ico">⚙️</span>
+        <span id="settingsNavLabel">设置</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- In-App Original Video Player Modal -->
+  <div id="videoPlayerModal" class="player-modal hidden">
+    <div class="player-sheet glass-card">
+      <div class="player-header">
+        <div class="player-title-wrap">
+          <h3 id="playerTitle">正在加载原视频…</h3>
+          <span id="playerSub" class="subtitle"></span>
+        </div>
+        <button type="button" id="closePlayerBtn" class="icon-btn" aria-label="关闭播放器">✕</button>
+      </div>
+      <div class="player-stage">
+        <video id="nativeVideoEl" controls playsinline webkit-playsinline preload="metadata"></video>
+        <div id="playerFallbackMsg" class="player-fallback hidden">
+          <p>⚠️ 当前视频需要登录 Telegram 深度引擎才能页内流式播放，或频道限制了网页直连。</p>
+          <a id="playerFallbackLink" class="btn-tg-open" href="#" target="_blank" rel="noopener">▶ 直接跳转到 Telegram 原频道播放</a>
+        </div>
+      </div>
+      <div class="player-actions">
+        <a id="playerTgLink" class="btn-tg-open" href="#">▶ 在 Telegram 原频道观看</a>
+        <button type="button" id="playerForwardBtn" class="btn-secondary">📥 存到收藏夹</button>
+        <button type="button" id="playerCopyBtn" class="btn-ghost-sm">复制链接</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Remote Access Passcode Gate Overlay -->
+  <div id="authOverlay" class="auth-overlay hidden">
+    <div class="auth-card glass-card">
+      <div class="auth-icon">🔐</div>
+      <h2>远程安全验证</h2>
+      <p class="muted">当前正在通过跨网公网通道访问，请输入电脑端显示的访问口令（解锁一次，30 天内免重输）。</p>
+      <form id="authLoginForm" class="auth-form">
+        <input
+          type="password"
+          id="authPasscodeInput"
+          placeholder="输入访问口令（如 TG-1234-ABCD）"
+          autocomplete="current-password"
+          required
+        />
+        <button type="submit" class="btn-primary">解锁进入 TG 搜视频</button>
+      </form>
+      <div id="authErrorMsg" class="inline-msg error hidden"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

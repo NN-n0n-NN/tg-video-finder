@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: tg-video-finder
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: CLOUD_MODE
+        value: "true"
+      - key: PORT
+        value: "10000"
+      - key: TG_API_ID
+        sync: false
+      - key: TG_API_HASH
+        sync: false
+      - key: TG_STRING_SESSION
+        sync: false
+      - key: BOT_TOKEN
+        sync: false
+      - key: OWNER_USER_ID
+        sync: false
+      - key: ACCESS_PASSCODE
+        sync: false
+      - key: SEED_CHANNELS
+        sync: false
+      - key: BRAVE_API_KEY
+        sync: false
+      - key: HF_BACKUP_TOKEN
+        sync: false
+      - key: HF_BACKUP_REPO
+        sync: false

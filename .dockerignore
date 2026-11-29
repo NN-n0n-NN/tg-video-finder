@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/
+tests/
+*.session
+*.session-journal
+.git/
+start.bat
+start_cloud_wizard.ps1
+setup_cloud.py

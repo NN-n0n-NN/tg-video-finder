@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TG 搜视频 · 4 步保姆级一键上云向导</title>
+  <link rel="icon" type="image/png" href="/static/icon-192.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/setup.css" />
+</head>
+<body>
+  <div class="wizard-shell">
+    <header class="wiz-header">
+      <div class="brand">
+        <img src="/static/icon-192.png" alt="logo" class="brand-icon" />
+        <div>
+          <h1>TG 搜视频 · 一次配置终身免维护向导</h1>
+          <p class="subtitle">全程浏览器点点鼠标，5 分钟全自动发布到免费云端，完成后关掉电脑，Android / iPhone / iPad 终身直接用！</p>
+        </div>
+      </div>
+      <a href="/" class="btn-ghost-sm">先在本地试用搜索 →</a>
+    </header>
+
+    <!-- 4-Step Progress Stepper -->
+    <nav class="stepper" id="stepper">
+      <button type="button" class="step-tab active" data-step="1">
+        <span class="step-num">1</span>
+        <span class="step-label">自动连网</span>
+      </button>
+      <button type="button" class="step-tab" data-step="2">
+        <span class="step-num">2</span>
+        <span class="step-label">绑定 TG 账号</span>
+      </button>
+      <button type="button" class="step-tab" data-step="3">
+        <span class="step-num">3</span>
+        <span class="step-label">创建专属机器人</span>
+      </button>
+      <button type="button" class="step-tab" data-step="4">
+        <span class="step-num">4</span>
+        <span class="step-label">一键发布上云</span>
+      </button>
+    </nav>
+
+    <!-- STEP 1: AUTO NETWORK -->
+    <section class="step-panel active" id="step-1">
+      <div class="wiz-grid">
+        <div class="glass-card wiz-guide">
+          <h2>第 1 步：自动检测本机网络（零手动填写）</h2>
+          <p class="muted">因为 Telegram 和免费云平台（Hugging Face）在海外，电脑执行本次部署时需要走代理；<strong>部署上云之后，手机/iPad 彻底免配代理</strong>！</p>
+          <ol class="guide-list">
+            <li>打开页面时，程序已<strong>自动读取您 Windows 当前正在运行的系统代理</strong>（如 Clash / v2rayN / Shadowrocket 等），无需您自己查端口。</li>
+            <li>同时实时检测能否连通 <code>api.telegram.org</code> 与 <code>huggingface.co</code>。</li>
+            <li>如果亮起绿色 <strong>✅ 网络已就绪</strong>，直接点右侧 <strong>「下一步」</strong> 即可！</li>
+          </ol>
+          <div class="tip-callout">
+            💡 <strong>如果检测失败怎么办？</strong><br />
+            请检查您电脑右下角的代理/梯子软件是否已打开、且开启了「系统代理（System Proxy）」，然后点击「重新自动检测」。
+          </div>
+        </div>
+
+        <div class="glass-card wiz-action">
+          <h3>🌐 网络连通状态</h3>
+          <div id="netStatusCard" class="check-box loading">
+            <div class="spinner" style="margin:0 auto 10px"></div>
+            <div>正在自动读取 Windows 系统代理并测速…</div>
+          </div>
+
+          <div class="net-metrics hidden" id="netMetrics">
+            <div class="metric-pill" id="mProxy">代理：-</div>
+            <div class="metric-pill" id="mTg">Telegram：-</div>
+            <div class="metric-pill" id="mHf">云平台 HF：-</div>
+          </div>
+
+          <div class="wiz-btn-row">
+            <button type="button" id="recheckNetBtn" class="btn-secondary">🔄 重新自动检测</button>
+            <button type="button" id="toStep2Btn" class="btn-primary">下一步：绑定 Telegram →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 2: TELEGRAM ACCOUNT -->
+    <section class="step-panel" id="step-2">
+      <div class="wiz-grid">
+        <div class="glass-card wiz-guide">
+          <h2>第 2 步：绑定一次 Telegram（解锁全网深度搜 + 页内直接播放原视频）</h2>
+          <p class="muted">绑定后自动生成永久加密会话串，以后云端重启永不掉登录，且支持 <strong>全网 #标签搜索、免加群查 4K/体积、页内直接流畅播原视频、一键存收藏夹</strong>。</p>
+
+          <ol class="guide-list">
+            <li>
+              点击下方按钮打开 Telegram 官方开发者页面：
+              <div class="ext-btn-row">
+                <a href="https://my.telegram.org/auth" target="_blank" rel="noopener" class="btn-ext">🔗 打开 my.telegram.org 官网</a>
+              </div>
+            </li>
+            <li>输入您的手机号（带国家区号，中国大陆填 <code>+86你的手机号</code>），点 <strong>Next</strong>。</li>
+            <li>打开手机/电脑 <strong>Telegram App</strong>，在「<strong>Telegram</strong>」官方蓝勾对话里复制收到的 <strong>登录码（字母+数字）</strong> 填回网页登录。</li>
+            <li>点击页面第一项 <strong>API development tools</strong>：
+              <ul>
+                <li><strong>App title</strong> 随便填：<code>tgfinder</code></li>
+                <li><strong>Short name</strong> 随便填：<code>tgfinder</code></li>
+                <li><strong>Platform</strong> 选 <code>Other</code>，点最下面的 <strong>Create application</strong>。</li>
+              </ul>
+            </li>
+            <li>把新页面里显示的 <strong>App api_id</strong>（纯数字）和 <strong>App api_hash</strong>（32位字符）复制到右侧即可！</li>
+          </ol>
+
+          <div class="tip-callout">
+            ⚠️ <strong>小提示</strong>：如果点 Create application 提示 Error，请切换一下梯子节点（如新加坡/美国/日本）刷新重试；如果您暂时不想绑定个人账号，也可以点右下角「跳过此步」。
+          </div>
+        </div>
+
+        <div class="glass-card wiz-action">
+          <h3>✈️ 登录一次生成永久云端凭证</h3>
+          <div id="tgAlreadyBox" class="check-box ok hidden"></div>
+
+          <div id="tgFormWrap">
+            <div class="wiz-fields">
+              <label class="field">
+                <span>1. App api_id（纯数字，如 28123456）</span>
+                <input type="number" id="wApiId" placeholder="粘贴 my.telegram.org 的 api_id" />
+              </label>
+              <label class="field">
+                <span>2. App api_hash（32位字母数字）</span>
+                <input type="text" id="wApiHash" placeholder="粘贴 my.telegram.org 的 api_hash" />
+              </label>
+              <label class="field">
+                <span>3. 您的 Telegram 手机号（必须带 +区号）</span>
+                <div class="input-with-btn">
+                  <input type="tel" id="wPhone" placeholder="+8613800138000" />
+                  <button type="button" id="wSendCodeBtn" class="btn-secondary">发送验证码</button>
+                </div>
+              </label>
+              <label class="field">
+                <span>4. Telegram 官方对话收到的 5 位数字验证码</span>
+                <input type="text" id="wCode" placeholder="例如 12345" />
+              </label>
+              <label class="field hidden" id="w2faBox">
+                <span>5. 两步验证云密码（您的账号开启了 2FA）</span>
+                <input type="password" id="w2fa" placeholder="输入您设置的 Telegram 两步验证密码" />
+              </label>
+            </div>
+            <button type="button" id="wVerifyTgBtn" class="btn-accent" style="width:100%;margin-top:12px">✅ 验证登录并生成永久会话</button>
+          </div>
+
+          <div id="wTgMsg" class="inline-msg hidden"></div>
+
+          <div class="wiz-btn-row">
+            <button type="button" class="btn-ghost-sm prev-btn" data-go="1">← 上一步</button>
+            <button type="button" id="skipStep2Btn" class="btn-ghost-sm">暂时跳过</button>
+            <button type="button" id="toStep3Btn" class="btn-primary">下一步：创建机器人 →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 3: TELEGRAM BOT -->
+    <section class="step-panel" id="step-3">
+      <div class="wiz-grid">
+        <div class="glass-card wiz-guide">
+          <h2>第 3 步：1 分钟创建您的私人专属搜视频机器人</h2>
+          <p class="muted">创建后，您在 <strong>Android 手机、iPhone、iPad</strong> 的 Telegram 里直接给它发模糊词就能搜，点聊天框左下角 <strong>「🎬 搜视频」</strong> 就能免密码打开极简大图筛选与播放器！</p>
+
+          <ol class="guide-list">
+            <li>
+              点击下方按钮直接打开 Telegram 官方 <strong>@BotFather</strong>：
+              <div class="ext-btn-row">
+                <a href="https://t.me/BotFather" target="_blank" rel="noopener" class="btn-ext">🤖 打开 @BotFather 创建机器人</a>
+              </div>
+            </li>
+            <li>向 @BotFather 发送命令：<code>/newbot</code></li>
+            <li>按提示发送机器人<strong>显示名称</strong>（例如：<code>我的搜视频助手</code>）。</li>
+            <li>再发送一个以 <code>bot</code> 结尾的<strong>英文用户名</strong>（全网唯一，例如：<code>noah_vid_2026_bot</code>）。</li>
+            <li>创建成功后，复制回复消息里 <strong>Use this token to access the HTTP API:</strong> 下方那串带冒号的字符（形如 <code>7123456789:AAHxxx...</code>）粘贴到右侧！</li>
+            <li>
+              <strong>最关键一步（别漏！）</strong>：在 @BotFather 的成功消息里点一下您新机器人的 <code>t.me/你的机器人</code> 链接，点底部的 <strong>「Start / 开始」</strong> 按钮激活对话！
+            </li>
+          </ol>
+
+          <div class="tip-callout">
+            🔒 <strong>100% 私人独享</strong>：机器人强制绑定您的数字 <code>User ID</code> 白名单，陌生人即使找到这个机器人发消息也完全不会响应。
+          </div>
+        </div>
+
+        <div class="glass-card wiz-action">
+          <h3>🤖 绑定并实测您的专属机器人</h3>
+          <div class="wiz-fields">
+            <label class="field">
+              <span>1. Bot Token（从 @BotFather 复制）</span>
+              <input type="text" id="wBotToken" placeholder="例如 7123456789:AAHxxx..." />
+            </label>
+            <label class="field">
+              <span>2. 您的 Telegram 数字 User ID（第 2 步登录会自动填好）</span>
+              <div class="input-with-btn">
+                <input type="number" id="wOwnerId" placeholder="例如 123456789" />
+                <a href="https://t.me/userinfobot" target="_blank" rel="noopener" class="btn-ghost-sm" style="display:inline-flex;align-items:center">查我的 ID</a>
+              </div>
+            </label>
+          </div>
+
+          <div class="wiz-btn-row" style="justify-content:flex-start;margin-top:12px">
+            <button type="button" id="wVerifyBotBtn" class="btn-accent">✅ 1. 校验并保存机器人</button>
+            <button type="button" id="wPingBotBtn" class="btn-secondary">📨 2. 给手机发测试消息</button>
+          </div>
+
+          <div id="wBotMsg" class="inline-msg hidden"></div>
+
+          <div class="wiz-btn-row">
+            <button type="button" class="btn-ghost-sm prev-btn" data-go="2">← 上一步</button>
+            <button type="button" id="toStep4Btn" class="btn-primary">下一步：一键发布上云 →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 4: ONE-CLICK CLOUD DEPLOY -->
+    <section class="step-panel" id="step-4">
+      <div class="wiz-grid" id="deploySetupGrid">
+        <div class="glass-card wiz-guide">
+          <h2>第 4 步：一键全自动发布到永久免费云端（做完即可关电脑！）</h2>
+          <p class="muted">我们将把程序部署到全球知名的 <strong>Hugging Face Spaces</strong>（免费提供 <strong>2 核 16GB 超大内存 + 永久 HTTPS 固定网址</strong>，<strong>无需信用卡</strong>，并自动为您创建私有备份库防止重启丢数据）。</p>
+
+          <ol class="guide-list">
+            <li>
+              如果您还没有 Hugging Face 账号，点下方按钮用邮箱免费注册（1 分钟，无需绑卡）：
+              <div class="ext-btn-row">
+                <a href="https://huggingface.co/join" target="_blank" rel="noopener" class="btn-ext">📝 免费注册 Hugging Face</a>
+              </div>
+            </li>
+            <li>
+              登录之后，点下面这个<strong>直达链接（已帮您预选好 Write 写入权限！）</strong>：
+              <div class="ext-btn-row">
+                <a href="https://huggingface.co/settings/tokens/new?tokenType=write" target="_blank" rel="noopener" class="btn-ext primary">🔑 一键打开创建 Write Token 页面</a>
+              </div>
+            </li>
+            <li>在打开的网页里：<strong>Token name</strong> 随便填 <code>tgfinder</code>，拉到最底部点 <strong>Create token</strong>。</li>
+            <li>复制弹出的 <code>hf_...</code> 开头的字符串，粘贴到右侧第 1 格，点 <strong>「🚀 一键全自动发布到永久云端」</strong>，坐等 2 分钟就彻底搞定！</li>
+          </ol>
+
+          <div class="tip-callout">
+            🛡️ <strong>隐私安全说明</strong>：您的 Telegram 登录串、Bot Token、口令全部以 <strong>加密 Secrets</strong> 存入云端，外人绝对看不到；且自动开启私有 Dataset 备份，电脑彻底关机也能终身免维护！
+          </div>
+        </div>
+
+        <div class="glass-card wiz-action">
+          <h3>🚀 一键发布到永久免费云端</h3>
+          <div class="wiz-fields">
+            <label class="field">
+              <span>1. Hugging Face Write Token（以 hf_ 开头）</span>
+              <input type="password" id="wHfToken" placeholder="粘贴 hf_xxxxxxxxxxxxxxxx..." />
+            </label>
+            <label class="field">
+              <span>2. 云端空间英文名（决定您的永久网址）</span>
+              <input type="text" id="wSpaceName" value="tg-video-finder" placeholder="tg-video-finder" />
+            </label>
+            <label class="field">
+              <span>3. 手机浏览器访问口令（解锁一次 365 天免重输；TG 机器人内点开完全免密码）</span>
+              <input type="text" id="wPasscode" placeholder="自动生成的安全口令" />
+            </label>
+            <label class="field">
+              <span>4. 默认公开频道源（可选，逗号分隔，以后随时可在手机增删）</span>
+              <input type="text" id="wSeeds" placeholder="例如 channel1, channel2（可留空）" />
+            </label>
+          </div>
+
+          <button type="button" id="wDeployBtn" class="btn-deploy-big">🚀 一键全自动部署到永久云端</button>
+          <div id="wDeployErr" class="inline-msg error hidden"></div>
+
+          <!-- Live 6-Step Progress -->
+          <div id="deployStepsBox" class="deploy-steps hidden"></div>
+
+          <div class="wiz-btn-row">
+            <button type="button" class="btn-ghost-sm prev-btn" data-go="3">← 上一步</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- FINAL SUCCESS CELEBRATION CARD -->
+      <div id="deploySuccessCard" class="glass-card success-card hidden">
+        <div class="success-hero">🎉</div>
+        <h2>恭喜！一次配置已完成，现在可以彻底关掉电脑了！</h2>
+        <p class="muted">您的 <strong>TG 搜视频永久云端版</strong> 已 24 小时在线，Android 手机、iPhone、iPad 终身直接用、免配代理、免维护。</p>
+
+        <div class="success-grid">
+          <div class="success-info">
+            <div class="info-line">
+              <span class="mini-label">🌍 永久固定网址（三端通用，永不变）</span>
+              <div class="lan-url-row">
+                <code id="finalPermUrl">-</code>
+                <button type="button" id="copyFinalUrlBtn" class="btn-ghost-sm">复制网址</button>
+                <a id="openFinalUrlBtn" href="#" target="_blank" rel="noopener" class="btn-secondary" style="padding:6px 12px;font-size:13px">立即打开</a>
+              </div>
+            </div>
+
+            <div class="info-line">
+              <span class="mini-label">🔑 手机浏览器访问口令（解锁一次记住 365 天）</span>
+              <div class="lan-url-row">
+                <code id="finalPasscode">-</code>
+                <button type="button" id="copyFinalPassBtn" class="btn-ghost-sm">复制口令</button>
+              </div>
+            </div>
+
+            <div class="info-line" id="finalBotRow">
+              <span class="mini-label">🤖 您的专属 Telegram 搜视频机器人（最方便！）</span>
+              <div class="lan-url-row">
+                <a id="openFinalBotBtn" href="#" target="_blank" rel="noopener" class="btn-tg-open" style="padding:8px 16px">✈️ 在 Telegram 打开我的机器人</a>
+              </div>
+            </div>
+
+            <div class="quick-tips" style="margin-top:14px;max-width:none">
+              <div class="tip-item">1️⃣ <strong>最便捷用法（三端同步）</strong>：在 Android / iPhone / iPad 的 Telegram 置顶你的机器人，直接发模糊词秒搜，结果严格按<strong>关键词命中率</strong>排序，点 <strong>「🎬 直接播放」</strong> 页内看原视频！</div>
+              <div class="tip-item">2️⃣ <strong>免密码大图界面</strong>：点机器人聊天框左下角常驻的 <strong>「🎬 搜视频」</strong>，零密码自动打开完整界面！</div>
+              <div class="tip-item">3️⃣ <strong>桌面独立 App</strong>：用手机相机扫右侧二维码打开永久网址，Android 点「安装应用」、iPhone/iPad 点 Safari「分享 → 添加到主屏幕」即可！</div>
+            </div>
+          </div>
+
+          <div class="success-qr">
+            <div class="qr-img-wrap" style="width:180px;height:180px">
+              <img id="finalQrImg" src="" alt="永久网址二维码" />
+            </div>
+            <div class="qr-caption">Android / iPhone / iPad 扫码直连</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/setup.js"></script>
+</body>
+</html>
