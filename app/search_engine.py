@@ -165,7 +165,7 @@ class HybridSearchEngine:
             if target_channels:
                 tw = time.perf_counter()
                 web_items, titles = await self.web_channel.search_channels_batch(
-                    usernames=target_channels[:16],
+                    usernames=target_channels[:18],
                     queries=expanded.search_queries[:2],
                     proxy_url=proxy_url,
                     concurrency=cfg.discovery.web_channel_concurrency,
@@ -183,7 +183,7 @@ class HybridSearchEngine:
                         name="t.me/s/ 公开网页镜像",
                         count=len(web_items),
                         elapsed_ms=int((time.perf_counter() - tw) * 1000),
-                        note=f"免登录检索 {min(len(target_channels), 16)} 个公开频道",
+                        note=f"免登录检索 {min(len(target_channels), 18)} 个公开频道",
                     )
                 )
 

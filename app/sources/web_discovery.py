@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from bs4 import BeautifulSoup
 import httpx
+import zhconv
 
 from app.sources.web_channel import USER_AGENT
 
@@ -18,6 +19,7 @@ RESERVED_TME_PATHS = {
     "faq", "blog", "apps", "dl", "privacy", "tos", "press",
     "usearchrobot", "tgsaddbot", "tgramsbot", "lyzemcom",
     "editorpost_bot", "lyzembot", "mlyzembot", "username",
+    "combotnews", "combotchat", "combot", "tgramsearch", "tgstat", "telemetr",
 }
 
 TME_CHANNEL_RE = re.compile(r"t\.me/(?:s/)?([A-Za-z][A-Za-z0-9_]{3,31})(?:[/?#\"'&<\s]|$)")
@@ -74,29 +76,58 @@ class WebDiscoverySource:
       5. Direct handle probe + trailing-digit strip fallback for creator IDs
     """
 
-    async def _query_lyzem(self, client: httpx.AsyncClient, query: str) -> list[str]:
+    async def _query_lyzem(
+        self, client: httpx.AsyncClient, query: str, filter_mode: str = "channels"
+    ) -> list[str]:
         try:
+            params: dict[str, str] = {"q": query, "per-page": "25"}
+            if filter_mode:
+                params["f"] = filter_mode
             resp = await client.get(
                 "https://lyzem.com/search",
-                params={"q": query, "per-page": "25"},
+                params=params,
                 timeout=7.0,
                 headers={"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
             )
-            if resp.status_code == 200:
-                return extract_tme_channels_from_text(resp.text)
+            if resp.status_code != 200:
+                return []
+            soup = BeautifulSoup(resp.text, "html.parser")
+            title_links = soup.select(".search-result-title a[href]")
+            if title_links:
+                # Extract ONLY genuine result titles (never ad/description links or footers)
+                q_lower = zhconv.convert(query.strip(), "zh-cn").lower()
+                exact: list[str] = []
+                other: list[str] = []
+                seen: set[str] = set()
+                for a in title_links:
+                    href = a.get("href", "")
+                    chs = extract_tme_channels_from_text(href)
+                    if not chs:
+                        continue
+                    ch = chs[0]
+                    if ch in seen:
+                        continue
+                    seen.add(ch)
+                    title_txt = zhconv.convert(a.get_text(" ", strip=True), "zh-cn").lower()
+                    if q_lower and (q_lower in title_txt or q_lower in ch):
+                        exact.append(ch)
+                    else:
+                        other.append(ch)
+                return [*exact, *other]
+            return extract_tme_channels_from_text(resp.text)
         except Exception:
             pass
         return []
 
     async def _query_tgramsearch(
-        self, client: httpx.AsyncClient, query: str, host: str = "zh.tgramsearch.com", max_resolve: int = 10
+        self, client: httpx.AsyncClient, query: str, host: str = "zh.tgramsearch.com", max_resolve: int = 8
     ) -> list[str]:
         found: list[str] = []
         try:
             resp = await client.get(
                 f"https://{host}/search",
                 params={"query": query},
-                timeout=7.0,
+                timeout=5.5,
                 headers={"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
             )
             if resp.status_code != 200:
@@ -116,14 +147,14 @@ class WebDiscoverySource:
             if not join_paths:
                 return extract_tme_channels_from_text(resp.text)
 
-            sem = asyncio.Semaphore(6)
+            sem = asyncio.Semaphore(8)
 
             async def _resolve_join(path: str) -> list[str]:
                 async with sem:
                     try:
                         r = await client.get(
                             f"https://{host}{path}",
-                            timeout=5.5,
+                            timeout=3.5,
                             headers={"User-Agent": USER_AGENT},
                         )
                         if r.status_code == 200:
@@ -132,8 +163,15 @@ class WebDiscoverySource:
                         pass
                     return []
 
-            resolved = await asyncio.gather(*(_resolve_join(p) for p in join_paths), return_exceptions=True)
-            for res in resolved:
+            resolve_tasks = [asyncio.create_task(_resolve_join(p)) for p in join_paths]
+            done, pending = await asyncio.wait(resolve_tasks, timeout=4.2)
+            for p in pending:
+                p.cancel()
+            for t in done:
+                try:
+                    res = t.result()
+                except Exception:
+                    continue
                 if isinstance(res, list):
                     for ch in res:
                         if ch not in found:
@@ -198,42 +236,71 @@ class WebDiscoverySource:
 
         async with httpx.AsyncClient(
             proxy=proxy_url,
-            timeout=timeout,
+            timeout=min(timeout, 7.5),
             follow_redirects=True,
+            limits=httpx.Limits(max_connections=24, max_keepalive_connections=16),
             headers={"User-Agent": USER_AGENT},
         ) as client:
+            async def _bounded(coro, cap: float = 7.5) -> list[str]:
+                try:
+                    return await asyncio.wait_for(coro, timeout=cap)
+                except Exception:
+                    return []
+
+            # Wave 1: 1 clean Lyzem channel search + 1 TgramSearch ZH (avoids hammering Lyzem per-IP rate limits)
             tasks = [
-                self._query_lyzem(client, primary_q),
-                self._query_tgramsearch(client, primary_q, host="zh.tgramsearch.com", max_resolve=10),
-                self._query_tgramsearch(client, primary_q, host="en.tgramsearch.com", max_resolve=6),
-                self._query_combot(client, primary_q),
+                _bounded(self._query_lyzem(client, primary_q, filter_mode="channels"), cap=7.5),
+                _bounded(self._query_tgramsearch(client, primary_q, host="zh.tgramsearch.com", max_resolve=8), cap=8.5),
             ]
-            names = ["Lyzem", "中文目录", "国际目录", "Combot"]
+            names = ["Lyzem频道", "中文目录"]
+
+            # Add international directory when query contains ASCII letters
+            if re.search(r"[A-Za-z]", primary_q):
+                tasks.append(_bounded(self._query_tgramsearch(client, primary_q, host="en.tgramsearch.com", max_resolve=6), cap=7.5))
+                names.append("国际目录")
 
             if brave_api_key.strip():
-                tasks.insert(0, self._query_brave(client, primary_q, brave_api_key.strip()))
+                tasks.insert(0, _bounded(self._query_brave(client, primary_q, brave_api_key.strip()), cap=7.5))
                 names.insert(0, "Brave")
 
-            # Add expanded second keyword on Lyzem + TgramSearch
-            if len(queries) > 1 and queries[1] != primary_q and len(queries[1]) >= 2:
-                tasks.append(self._query_lyzem(client, queries[1]))
-                names.append("Lyzem扩词")
-                tasks.append(self._query_tgramsearch(client, queries[1], host="zh.tgramsearch.com", max_resolve=5))
-                names.append("目录扩词")
-
-            # If query has trailing digits (e.g. handle 'xiaoxye5200'), also try alpha stem ('xiaoxye')
-            stem = re.sub(r"[0-9_]+$", "", compact_q)
-            if stem and stem != compact_q and len(stem) >= 4:
-                tasks.append(self._query_lyzem(client, stem))
-                names.append("前缀扩搜")
-
             results = await asyncio.gather(*tasks, return_exceptions=True)
+            valid_lists: list[list[str]] = []
             for name, res in zip(names, results):
                 if isinstance(res, list) and res:
                     engine_notes.append(f"{name}:{len(res)}")
-                    for ch in res:
+                    valid_lists.append(res)
+
+            # Round-robin interleave across engines so both TgramSearch and Lyzem get top slots
+            max_len = max((len(lst) for lst in valid_lists), default=0)
+            for idx in range(max_len):
+                for lst in valid_lists:
+                    if idx < len(lst):
+                        ch = lst[idx]
                         if ch not in channels:
                             channels.append(ch)
+
+            # Wave 2 fallback ONLY when Wave 1 found very few channels (< 6)
+            if len(channels) < 6:
+                fb_tasks = []
+                fb_names = []
+                if len(queries) > 1 and queries[1] != primary_q and len(queries[1]) >= 2:
+                    fb_tasks.append(_bounded(self._query_lyzem(client, queries[1], filter_mode="channels"), cap=6.5))
+                    fb_names.append("Lyzem扩词")
+                stem = re.sub(r"[0-9_]+$", "", compact_q)
+                if stem and stem != compact_q and len(stem) >= 4:
+                    fb_tasks.append(_bounded(self._query_lyzem(client, stem, filter_mode="channels"), cap=6.5))
+                    fb_names.append("前缀扩搜")
+                if not re.search(r"[A-Za-z]", primary_q):
+                    fb_tasks.append(_bounded(self._query_tgramsearch(client, primary_q, host="en.tgramsearch.com", max_resolve=5), cap=6.5))
+                    fb_names.append("国际目录")
+                if fb_tasks:
+                    fb_results = await asyncio.gather(*fb_tasks, return_exceptions=True)
+                    for name, res in zip(fb_names, fb_results):
+                        if isinstance(res, list) and res:
+                            engine_notes.append(f"{name}:{len(res)}")
+                            for ch in res:
+                                if ch not in channels:
+                                    channels.append(ch)
 
         note = (
             f"免登录全网发现 {len(channels)} 个公开频道（{', '.join(engine_notes)}）"

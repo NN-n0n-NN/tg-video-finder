@@ -160,6 +160,61 @@ def parse_tme_channel_html(html: str, channel_username: str) -> tuple[list[Video
 class WebChannelSource:
     """Fetches public Telegram channels via https://t.me/s/<channel> without login."""
 
+    async def _fetch_with_client(
+        self,
+        client: httpx.AsyncClient,
+        username: str,
+        query: str = "",
+        pages: int = 1,
+    ) -> tuple[list[VideoItem], str]:
+        norm = normalize_channel_username(username)
+        if not norm:
+            return [], ""
+
+        all_items: list[VideoItem] = []
+        seen_ids: set[int] = set()
+        channel_title = ""
+        before_id: Optional[int] = None
+
+        for page_idx in range(max(1, pages)):
+            url = f"https://t.me/s/{norm}"
+            params = []
+            if query:
+                params.append(f"q={quote_plus(query)}")
+            if before_id is not None:
+                params.append(f"before={before_id}")
+            if params:
+                url += "?" + "&".join(params)
+
+            try:
+                resp = await client.get(url)
+                if resp.status_code != 200:
+                    break
+                # If Telegram redirected away from /s/ (e.g. group, private, or nonexistent), stop immediately
+                if "/s/" not in str(resp.url):
+                    break
+                html = resp.text
+            except Exception:
+                break
+
+            page_items, parsed_title, oldest_id = parse_tme_channel_html(html, norm)
+            if parsed_title and not channel_title:
+                channel_title = parsed_title
+
+            for item in page_items:
+                if item.message_id not in seen_ids:
+                    seen_ids.add(item.message_id)
+                    all_items.append(item)
+
+            if oldest_id is None or oldest_id == before_id:
+                break
+            before_id = oldest_id
+
+            if page_idx + 1 < pages:
+                await asyncio.sleep(0.35)
+
+        return all_items, channel_title
+
     async def fetch_channel_videos(
         self,
         username: str,
@@ -172,62 +227,21 @@ class WebChannelSource:
         if not norm:
             return [], ""
 
-        all_items: list[VideoItem] = []
-        seen_ids: set[int] = set()
-        channel_title = ""
-        before_id: Optional[int] = None
-
         async with httpx.AsyncClient(
             proxy=proxy_url,
             timeout=timeout,
             follow_redirects=True,
             headers={"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
         ) as client:
-            for page_idx in range(max(1, pages)):
-                url = f"https://t.me/s/{norm}"
-                params = []
-                if query:
-                    params.append(f"q={quote_plus(query)}")
-                if before_id is not None:
-                    params.append(f"before={before_id}")
-                if params:
-                    url += "?" + "&".join(params)
-
-                try:
-                    resp = await client.get(url)
-                    if resp.status_code != 200:
-                        break
-                    html = resp.text
-                except Exception:
-                    break
-
-                page_items, parsed_title, oldest_id = parse_tme_channel_html(html, norm)
-                if parsed_title and not channel_title:
-                    channel_title = parsed_title
-
-                for item in page_items:
-                    if item.message_id not in seen_ids:
-                        seen_ids.add(item.message_id)
-                        all_items.append(item)
-
-                if oldest_id is None or oldest_id == before_id:
-                    break
-                before_id = oldest_id
-
-                # If querying with ?q=, Telegram web preview usually returns one filtered view;
-                # paginate only if we still have room and another page requested.
-                if page_idx + 1 < pages:
-                    await asyncio.sleep(0.35)
-
-        return all_items, channel_title
+            return await self._fetch_with_client(client, norm, query=query, pages=pages)
 
     async def search_channels_batch(
         self,
         usernames: list[str],
         queries: list[str],
         proxy_url: Optional[str] = None,
-        concurrency: int = 8,
-        timeout: float = 10.0,
+        concurrency: int = 12,
+        timeout: float = 8.0,
     ) -> tuple[list[VideoItem], dict[str, str]]:
         sem = asyncio.Semaphore(max(1, concurrency))
         videos: list[VideoItem] = []
@@ -236,52 +250,47 @@ class WebChannelSource:
         primary_q = queries[0] if queries else ""
         secondary_q = queries[1] if len(queries) > 1 else ""
 
-        async def _worker(ch: str) -> None:
-            async with sem:
-                items, title = await self.fetch_channel_videos(
-                    username=ch,
-                    query=primary_q,
-                    pages=1,
-                    proxy_url=proxy_url,
-                    timeout=timeout,
-                )
-                if title:
-                    titles[ch] = title
-                if items:
-                    videos.extend(items)
-                    return
+        async with httpx.AsyncClient(
+            proxy=proxy_url,
+            timeout=min(timeout, 6.5),
+            follow_redirects=True,
+            limits=httpx.Limits(max_connections=32, max_keepalive_connections=20),
+            headers={"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
+        ) as client:
+            async def _worker(ch: str) -> None:
+                async with sem:
+                    ch_videos: dict[int, VideoItem] = {}
+                    items, title = await self._fetch_with_client(client, ch, query=primary_q, pages=1)
+                    if title:
+                        titles[ch] = title
+                    for v in items:
+                        ch_videos[v.message_id] = v
 
-                # Try secondary expanded keyword if primary ?q= returned nothing
-                if secondary_q and secondary_q != primary_q:
-                    items2, title2 = await self.fetch_channel_videos(
-                        username=ch,
-                        query=secondary_q,
-                        pages=1,
-                        proxy_url=proxy_url,
-                        timeout=timeout,
-                    )
-                    if title2 and not titles.get(ch):
-                        titles[ch] = title2
-                    if items2:
-                        videos.extend(items2)
+                    # If channel has no title at all, it redirected away from /s/ (group or dead channel) — bail fast!
+                    if not title:
                         return
 
-                # Fallback: fetch latest public videos of this topic-matched channel
-                # (handles channels whose title matched the query while video captions omit repeating it)
-                if primary_q:
-                    latest, title3 = await self.fetch_channel_videos(
-                        username=ch,
-                        query="",
-                        pages=1,
-                        proxy_url=proxy_url,
-                        timeout=timeout,
-                    )
-                    if title3 and not titles.get(ch):
-                        titles[ch] = title3
-                    videos.extend(latest)
+                    # Try secondary expanded keyword (e.g. Traditional Chinese variant or top synonym) when primary returned few
+                    if len(ch_videos) < 3 and secondary_q and secondary_q != primary_q:
+                        items2, title2 = await self._fetch_with_client(client, ch, query=secondary_q, pages=1)
+                        if title2 and not titles.get(ch):
+                            titles[ch] = title2
+                        for v in items2:
+                            ch_videos.setdefault(v.message_id, v)
 
-        tasks = [_worker(ch) for ch in usernames]
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+                    # Fallback: fetch latest public videos of this topic-matched channel
+                    # (handles channels whose title matched the query while video captions omit repeating it)
+                    if len(ch_videos) < 2 and primary_q:
+                        latest, title3 = await self._fetch_with_client(client, ch, query="", pages=1)
+                        if title3 and not titles.get(ch):
+                            titles[ch] = title3
+                        for v in latest:
+                            ch_videos.setdefault(v.message_id, v)
+
+                    videos.extend(ch_videos.values())
+
+            tasks = [_worker(ch) for ch in usernames]
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
 
         return videos, titles

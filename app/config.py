@@ -154,9 +154,9 @@ class BotConfig(BaseModel):
 class DiscoveryConfig(BaseModel):
     enable_web_discovery: bool = True
     brave_api_key: str = ""
-    max_discovered_channels: int = 12
-    web_channel_concurrency: int = 8
-    request_timeout_sec: float = 10.0
+    max_discovered_channels: int = 16
+    web_channel_concurrency: int = 12
+    request_timeout_sec: float = 8.0
 
 
 class RemoteConfig(BaseModel):
